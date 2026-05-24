@@ -1,32 +1,13 @@
-#include <stdio.h>
+#include <stdbool.h>
+#include <stdint.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <wayland-client-protocol.h>
 
+#include "state.h"
 #include "utils.h"
 #include "xdg-shell-client-protocol.h"
-
-struct app_state {
-    // Globals
-    struct wl_display *display;
-    struct wl_registry *registry;
-    struct wl_compositor *compositor;
-    struct wl_shm *shm;
-    struct xdg_wm_base *xdg_base;
-    struct wl_seat *seat;
-    // Objects
-    struct wl_surface *wl_surface;
-    struct xdg_surface *xdg_surface;
-    struct xdg_toplevel *xdg_toplevel;
-    struct wl_keyboard *wl_keyboard;
-    struct wl_pointer *wl_pointer;
-    struct wl_touch *wl_touch;
-    // State
-    float offset;
-    uint32_t last_frame;
-    int width, height;
-};
 
 static void wl_buffer_release(void *data, struct wl_buffer *buffer) {
     wl_buffer_destroy(buffer);
@@ -102,21 +83,6 @@ static void xdg_wm_base_ping(void *data, struct xdg_wm_base *xdg_wm_base,
 
 static const struct xdg_wm_base_listener xdg_wm_base_listener = {
     .ping = xdg_wm_base_ping,
-};
-
-static void wl_seat_capabilities(void *data, struct wl_seat *seat,
-                                 uint32_t capabilities) {
-    struct app_state *state = data;
-    // TODO
-}
-
-static void wl_seat_name(void *data, struct wl_seat *seat, const char *name) {
-    fprintf(stderr, "seat name: %s\n", name);
-}
-
-static const struct wl_seat_listener wl_seat_listener = {
-    .capabilities = wl_seat_capabilities,
-    .name = wl_seat_name,
 };
 
 static void registry_handle_global(void *data, struct wl_registry *reg,
