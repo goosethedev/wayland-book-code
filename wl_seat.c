@@ -1,7 +1,15 @@
 #include "state.h"
+#include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <time.h>
+#include <unistd.h>
+#include <wayland-client-protocol.h>
+#include <xkbcommon/xkbcommon.h>
+
+// POINTER SETUP
 
 static void wl_pointer_enter_handler(void *data, struct wl_pointer *pointer,
                                      uint32_t serial,
@@ -151,9 +159,97 @@ static const struct wl_pointer_listener wl_pointer_listener = {
     .axis_discrete = wl_pointer_axis_discrete,
 };
 
+// KEYBOARD SETUP
+
+static void wl_keyboard_keymap(void *data, struct wl_keyboard *kb,
+                               uint32_t format, int32_t fd, uint32_t size) {
+    struct app_state *state = data;
+    assert(format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1);
+
+    char *map_shm = mmap(NULL, size, PROT_READ, MAP_SHARED, fd, 0);
+    assert(map_shm != MAP_FAILED);
+
+    struct xkb_keymap *xkb_keymap = xkb_keymap_new_from_string(
+        state->xkb_context, map_shm, XKB_KEYMAP_FORMAT_TEXT_V1,
+        XKB_KEYMAP_COMPILE_NO_FLAGS);
+
+    munmap(map_shm, size);
+    close(fd);
+
+    struct xkb_state *xkb_state = xkb_state_new(xkb_keymap);
+    xkb_keymap_unref(state->xkb_keymap);
+    xkb_state_unref(state->xkb_state);
+    state->xkb_keymap = xkb_keymap;
+    state->xkb_state = xkb_state;
+}
+static void wl_keyboard_enter(void *data, struct wl_keyboard *wl_keyboard,
+                              uint32_t serial, struct wl_surface *surface,
+                              struct wl_array *keys) {
+    struct app_state *app_state = data;
+    fprintf(stderr, "keyboard enter; keys pressed are:\n");
+    uint32_t *key; // ascii = evdev + 8 so will use *key + 8
+    wl_array_for_each(key, keys) {
+        char buf[128];
+        xkb_keysym_t sym =
+            xkb_state_key_get_one_sym(app_state->xkb_state, *key + 8);
+        xkb_keysym_get_name(sym, buf, sizeof(buf));
+        fprintf(stderr, "sym: %-12s (%d), ", buf, sym);
+        xkb_state_key_get_utf8(app_state->xkb_state, *key + 8, buf,
+                               sizeof(buf));
+        fprintf(stderr, "utf8: '%s'\n", buf);
+    }
+}
+
+static void wl_keyboard_leave(void *data, struct wl_keyboard *wl_keyboard,
+                              uint32_t serial, struct wl_surface *surface) {
+    fprintf(stderr, "keyboard leave\n");
+}
+
+static void wl_keyboard_key(void *data, struct wl_keyboard *wl_keyboard,
+                            uint32_t serial, uint32_t time, uint32_t key,
+                            uint32_t state) {
+    struct app_state *app_state = data;
+    char buf[128];
+    uint32_t keycode = key + 8;
+    xkb_keysym_t sym = xkb_state_key_get_one_sym(app_state->xkb_state, keycode);
+    xkb_keysym_get_name(sym, buf, sizeof(buf));
+    const char *action =
+        state == WL_KEYBOARD_KEY_STATE_PRESSED ? "press" : "release";
+    fprintf(stderr, "key %s: sym: %-12s (%d), ", action, buf, sym);
+    xkb_state_key_get_utf8(app_state->xkb_state, keycode, buf, sizeof(buf));
+    fprintf(stderr, "utf8: '%s'\n", buf);
+}
+
+static void wl_keyboard_modifiers(void *data, struct wl_keyboard *wl_keyboard,
+                                  uint32_t serial, uint32_t mods_depressed,
+                                  uint32_t mods_latched, uint32_t mods_locked,
+                                  uint32_t group) {
+    struct app_state *app_state = data;
+    xkb_state_update_mask(app_state->xkb_state, mods_depressed, mods_latched,
+                          mods_locked, 0, 0, group);
+}
+
+// With this info, we should set up key repetitions across key presses and releases
+// using the state to save this info and the wl_keyboard_key function to perform the repeats
+static void wl_keyboard_repeat_info(void *data, struct wl_keyboard *wl_keyboard,
+                                    int32_t rate, int32_t delay) {
+    fprintf(stderr, "repeat rate: %d, delay: %d\n", rate, delay);
+}
+
+static const struct wl_keyboard_listener wl_keyboard_listener = {
+    .keymap = wl_keyboard_keymap,
+    .enter = wl_keyboard_enter,
+    .leave = wl_keyboard_leave,
+    .key = wl_keyboard_key,
+    .modifiers = wl_keyboard_modifiers,
+    .repeat_info = wl_keyboard_repeat_info,
+};
+
 static void wl_seat_capabilities(void *data, struct wl_seat *seat,
                                  uint32_t capabilities) {
     struct app_state *state = data;
+
+    // If server has a pointer, setup for events
     bool has_pointer = capabilities & WL_SEAT_CAPABILITY_POINTER;
 
     if (has_pointer && state->wl_pointer == NULL) {
@@ -162,6 +258,18 @@ static void wl_seat_capabilities(void *data, struct wl_seat *seat,
     } else if (!has_pointer && state->wl_pointer != NULL) {
         wl_pointer_release(state->wl_pointer);
         state->wl_pointer = NULL;
+    }
+
+    // If server has a keyboard, setup for events
+    bool has_keyboard = capabilities & WL_SEAT_CAPABILITY_KEYBOARD;
+
+    if (has_keyboard && state->wl_keyboard == NULL) {
+        state->wl_keyboard = wl_seat_get_keyboard(state->seat);
+        wl_keyboard_add_listener(state->wl_keyboard, &wl_keyboard_listener,
+                                 state);
+    } else if (!has_keyboard && state->wl_keyboard != NULL) {
+        wl_keyboard_release(state->wl_keyboard);
+        state->wl_keyboard = NULL;
     }
 }
 

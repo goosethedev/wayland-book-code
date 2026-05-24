@@ -1,7 +1,7 @@
 XDG_SHELL_XML_FILE=/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml
 
 client: client.c gen-xdg-shell
-	cc -o client client.c utils.c wl_seat.c xdg-shell-protocol.c -lwayland-client -lrt
+	cc -o client client.c utils.c wl_seat.c xdg-shell-protocol.c -lwayland-client -lxkbcommon -lrt
 	./client
 
 server: server.c

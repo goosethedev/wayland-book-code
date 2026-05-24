@@ -21,4 +21,7 @@ struct app_state {
     int width, height;
     bool closed;
     struct pointer_event pointer_event;
+    struct xkb_state *xkb_state;
+    struct xkb_context *xkb_context;
+    struct xkb_keymap *xkb_keymap;
 };

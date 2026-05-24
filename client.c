@@ -4,6 +4,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #include <wayland-client-protocol.h>
+#include <xkbcommon/xkbcommon.h>
 
 #include "state.h"
 #include "utils.h"
@@ -124,6 +125,9 @@ int main(int argc, char *argv[]) {
     state.registry = wl_display_get_registry(state.display);
     wl_registry_add_listener(state.registry, &registry_listener, &state);
     wl_display_roundtrip(state.display);
+
+    // Setup XKB context for keyboard state
+    state.xkb_context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
 
     // Create a xdg_toplevel to be displayed
     state.wl_surface = wl_compositor_create_surface(state.compositor);
