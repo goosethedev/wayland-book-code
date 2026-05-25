@@ -20,7 +20,7 @@ static const struct wl_buffer_listener wl_buffer_listener = {
 
 static struct wl_buffer *draw_frame(struct app_state *state) {
     // Create a shm pool
-    const int width = 800, height = 600;
+    const int width = state->width, height = state->height;
     const int stride = width * 4;       // 4 bytes per pixel
     const int size = height * stride;   // size of the buffer
     const int shm_pool_size = size * 2; // double-buffering
@@ -86,6 +86,26 @@ static const struct xdg_wm_base_listener xdg_wm_base_listener = {
     .ping = xdg_wm_base_ping,
 };
 
+static void xdg_toplevel_configure(void *data, struct xdg_toplevel *toplevel,
+                                   int32_t width, int32_t height,
+                                   struct wl_array *states) {
+    struct app_state *state = data;
+    if (width == 0 && height == 0)
+        return; // compositor is deferring us
+    state->width = width;
+    state->height = height;
+}
+
+static void xdg_toplevel_close(void *data, struct xdg_toplevel *toplevel) {
+    struct app_state *state = data;
+    state->closed = true;
+}
+
+static const struct xdg_toplevel_listener xdg_toplevel_listener = {
+    .configure = xdg_toplevel_configure,
+    .close = xdg_toplevel_close,
+};
+
 static void registry_handle_global(void *data, struct wl_registry *reg,
                                    uint32_t name, const char *interface,
                                    uint32_t version) {
@@ -129,12 +149,15 @@ int main(int argc, char *argv[]) {
     // Setup XKB context for keyboard state
     state.xkb_context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
 
-    // Create a xdg_toplevel to be displayed
+    // Create a xdg_surface
     state.wl_surface = wl_compositor_create_surface(state.compositor);
     state.xdg_surface =
         xdg_wm_base_get_xdg_surface(state.xdg_base, state.wl_surface);
     xdg_surface_add_listener(state.xdg_surface, &xdg_surface_listener, &state);
+
+    // Set the surface as a toplevel
     state.xdg_toplevel = xdg_surface_get_toplevel(state.xdg_surface);
+    xdg_toplevel_add_listener(state.xdg_toplevel, &xdg_toplevel_listener, &state);
     wl_surface_commit(state.wl_surface);
 
     while (wl_display_dispatch(state.display)) {
